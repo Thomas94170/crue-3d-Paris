@@ -203,30 +203,37 @@ export async function fetchIgn3DTile(
   const buildings: BuildingFeature[] = [];
   for (const f of buildingsFc.features ?? []) {
     if (!f.geometry) continue;
-    const rings: number[][][] = [];
+    const polygons: number[][][][] = [];
     if (f.geometry.type === 'Polygon') {
-      const coords = f.geometry.coordinates as number[][][];
-      if (coords[0]) rings.push(coords[0]);
+      polygons.push(f.geometry.coordinates as number[][][]);
     } else if (f.geometry.type === 'MultiPolygon') {
-      const polys = f.geometry.coordinates as number[][][][];
-      for (const poly of polys) {
-        if (poly[0]) rings.push(poly[0]);
-      }
+      polygons.push(...(f.geometry.coordinates as number[][][][]));
     }
 
-    for (const rawRing of rings) {
-      const ring: [number, number][] = rawRing.map((pt) => [
-        Number(pt[0].toFixed(2)),
-        Number(pt[1].toFixed(2)),
-      ]);
-      if (
-        ring.length > 1 &&
-        ring[0][0] === ring[ring.length - 1][0] &&
-        ring[0][1] === ring[ring.length - 1][1]
-      ) {
-        ring.pop();
-      }
+    for (const polyRings of polygons) {
+      if (!polyRings[0]) continue;
+      const toRing = (raw: number[][]): [number, number][] => {
+        const ring: [number, number][] = raw.map((pt) => [
+          Number(pt[0].toFixed(2)),
+          Number(pt[1].toFixed(2)),
+        ]);
+        if (
+          ring.length > 1 &&
+          ring[0][0] === ring[ring.length - 1][0] &&
+          ring[0][1] === ring[ring.length - 1][1]
+        ) {
+          ring.pop();
+        }
+        return ring;
+      };
+
+      const ring = toRing(polyRings[0]);
       if (ring.length < 3) continue;
+
+      const holes = polyRings
+        .slice(1)
+        .map(toRing)
+        .filter((h) => h.length >= 3);
 
       const [cx, cy] = polygonCentroid(ring);
       // Avoid duplicating buildings across tile borders: assign by centroid
@@ -248,15 +255,21 @@ export async function fetchIgn3DTile(
         typeof props.altitude_minimale_sol === 'number'
           ? props.altitude_minimale_sol
           : sampleTileElevationLambert(tileDraft, cx, cy);
+      const dwellingsCount =
+        typeof props.nombre_de_logements === 'number' && props.nombre_de_logements > 0
+          ? props.nombre_de_logements
+          : undefined;
 
       buildings.push({
         id: String(props.cleabs ?? f.id ?? `bdt_${buildings.length}`),
         footprint: ring,
+        holes: holes.length > 0 ? holes : undefined,
         baseElevation: Number(baseElevation.toFixed(2)),
         height: Number(height.toFixed(1)),
         levels,
         areaM2: Number(areaM2.toFixed(1)),
         category: classifyBdTopoUsage(props.usage_1, props.nature),
+        dwellingsCount,
       });
     }
   }

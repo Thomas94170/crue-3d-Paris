@@ -1,11 +1,11 @@
 {
   "globalOriginX": 652296.97,
-  "globalOriginY": 26.5,
+  "globalOriginY": 26.8,
   "globalOriginZ": 6861636.36,
   "tileSize": 250,
   "gridCols": 5,
   "gridRows": 5,
-  "riverBaseElevation": 26.5,
+  "riverBaseElevation": 26.8,
   "tiles": [
     {
       "id": "tile_-2_-2",
@@ -15,7 +15,7 @@
       "centerZ": 6862136.36,
       "file": "/tiles/tile_-2_-2.json",
       "pointCount": 1024,
-      "buildingCount": 30
+      "buildingCount": 42
     },
     {
       "id": "tile_-1_-2",
@@ -25,7 +25,7 @@
       "centerZ": 6862136.36,
       "file": "/tiles/tile_-1_-2.json",
       "pointCount": 1024,
-      "buildingCount": 30
+      "buildingCount": 62
     },
     {
       "id": "tile_0_-2",
@@ -35,7 +35,7 @@
       "centerZ": 6862136.36,
       "file": "/tiles/tile_0_-2.json",
       "pointCount": 1024,
-      "buildingCount": 30
+      "buildingCount": 57
     },
     {
       "id": "tile_1_-2",
@@ -45,7 +45,7 @@
       "centerZ": 6862136.36,
       "file": "/tiles/tile_1_-2.json",
       "pointCount": 1024,
-      "buildingCount": 30
+      "buildingCount": 75
     },
     {
       "id": "tile_2_-2",
@@ -55,7 +55,7 @@
       "centerZ": 6862136.36,
       "file": "/tiles/tile_2_-2.json",
       "pointCount": 1024,
-      "buildingCount": 25
+      "buildingCount": 206
     },
     {
       "id": "tile_-2_-1",
@@ -65,7 +65,7 @@
       "centerZ": 6861886.36,
       "file": "/tiles/tile_-2_-1.json",
       "pointCount": 1024,
-      "buildingCount": 36
+      "buildingCount": 45
     },
     {
       "id": "tile_-1_-1",
@@ -75,7 +75,7 @@
       "centerZ": 6861886.36,
       "file": "/tiles/tile_-1_-1.json",
       "pointCount": 1024,
-      "buildingCount": 36
+      "buildingCount": 27
     },
     {
       "id": "tile_0_-1",
@@ -85,7 +85,7 @@
       "centerZ": 6861886.36,
       "file": "/tiles/tile_0_-1.json",
       "pointCount": 1024,
-      "buildingCount": 36
+      "buildingCount": 32
     },
     {
       "id": "tile_1_-1",
@@ -95,7 +95,7 @@
       "centerZ": 6861886.36,
       "file": "/tiles/tile_1_-1.json",
       "pointCount": 1024,
-      "buildingCount": 36
+      "buildingCount": 25
     },
     {
       "id": "tile_2_-1",
@@ -105,7 +105,7 @@
       "centerZ": 6861886.36,
       "file": "/tiles/tile_2_-1.json",
       "pointCount": 1024,
-      "buildingCount": 30
+      "buildingCount": 118
     },
     {
       "id": "tile_-2_0",
@@ -115,7 +115,7 @@
       "centerZ": 6861636.36,
       "file": "/tiles/tile_-2_0.json",
       "pointCount": 1024,
-      "buildingCount": 19
+      "buildingCount": 194
     },
     {
       "id": "tile_-1_0",
@@ -125,7 +125,7 @@
       "centerZ": 6861636.36,
       "file": "/tiles/tile_-1_0.json",
       "pointCount": 1024,
-      "buildingCount": 22
+      "buildingCount": 130
     },
     {
       "id": "tile_0_0",
@@ -135,7 +135,7 @@
       "centerZ": 6861636.36,
       "file": "/tiles/tile_0_0.json",
       "pointCount": 1024,
-      "buildingCount": 21
+      "buildingCount": 55
     },
     {
       "id": "tile_1_0",
@@ -145,7 +145,7 @@
       "centerZ": 6861636.36,
       "file": "/tiles/tile_1_0.json",
       "pointCount": 1024,
-      "buildingCount": 23
+      "buildingCount": 101
     },
     {
       "id": "tile_2_0",
@@ -155,7 +155,7 @@
       "centerZ": 6861636.36,
       "file": "/tiles/tile_2_0.json",
       "pointCount": 1024,
-      "buildingCount": 17
+      "buildingCount": 68
     },
     {
       "id": "tile_-2_1",
@@ -165,7 +165,7 @@
       "centerZ": 6861386.36,
       "file": "/tiles/tile_-2_1.json",
       "pointCount": 1024,
-      "buildingCount": 36
+      "buildingCount": 97
     },
     {
       "id": "tile_-1_1",
@@ -175,7 +175,7 @@
       "centerZ": 6861386.36,
       "file": "/tiles/tile_-1_1.json",
       "pointCount": 1024,
-      "buildingCount": 36
+      "buildingCount": 163
     },
     {
       "id": "tile_0_1",
@@ -185,7 +185,7 @@
       "centerZ": 6861386.36,
       "file": "/tiles/tile_0_1.json",
       "pointCount": 1024,
-      "buildingCount": 36
+      "buildingCount": 184
     },
     {
       "id": "tile_1_1",
@@ -195,7 +195,7 @@
       "centerZ": 6861386.36,
       "file": "/tiles/tile_1_1.json",
       "pointCount": 1024,
-      "buildingCount": 36
+      "buildingCount": 75
     },
     {
       "id": "tile_2_1",
@@ -205,7 +205,7 @@
       "centerZ": 6861386.36,
       "file": "/tiles/tile_2_1.json",
       "pointCount": 1024,
-      "buildingCount": 30
+      "buildingCount": 125
     },
     {
       "id": "tile_-2_2",
@@ -215,7 +215,7 @@
       "centerZ": 6861136.36,
       "file": "/tiles/tile_-2_2.json",
       "pointCount": 1024,
-      "buildingCount": 36
+      "buildingCount": 74
     },
     {
       "id": "tile_-1_2",
@@ -225,7 +225,7 @@
       "centerZ": 6861136.36,
       "file": "/tiles/tile_-1_2.json",
       "pointCount": 1024,
-      "buildingCount": 36
+      "buildingCount": 159
     },
     {
       "id": "tile_0_2",
@@ -235,7 +235,7 @@
       "centerZ": 6861136.36,
       "file": "/tiles/tile_0_2.json",
       "pointCount": 1024,
-      "buildingCount": 36
+      "buildingCount": 125
     },
     {
       "id": "tile_1_2",
@@ -245,7 +245,7 @@
       "centerZ": 6861136.36,
       "file": "/tiles/tile_1_2.json",
       "pointCount": 1024,
-      "buildingCount": 36
+      "buildingCount": 131
     },
     {
       "id": "tile_2_2",
@@ -255,7 +255,7 @@
       "centerZ": 6861136.36,
       "file": "/tiles/tile_2_2.json",
       "pointCount": 1024,
-      "buildingCount": 30
+      "buildingCount": 26
     }
   ]
 }

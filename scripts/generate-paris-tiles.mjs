@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import proj4 from 'proj4';
+import { fromArrayBuffer } from 'geotiff';
 
 const LAMBERT93_PROJ =
   '+proj=lcc +lat_1=49 +lat_2=44 +lat_0=46.5 +lon_0=3 +x_0=700000 +y_0=6600000 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs +type=crs';
@@ -11,97 +12,15 @@ const CENTER_LAT = 48.8530;
 const [ORIGIN_X, ORIGIN_Y_LAMBERT] = proj4('WGS84', 'EPSG:2154', [CENTER_LON, CENTER_LAT]);
 
 const TILE_SIZE = 250;
-const GRID_HALF = 2; // 5x5 grid => ix, iz in [-2..2] => 1.25km x 1.25km
-const MNT_RES = 32; // 32x32 samples per 250m tile
-const RIVER_BASE_NGF = 26.5;
+const GRID_HALF = 2; // 5x5 grid => ix, iz in [-2..2]
+const MNT_RES = 32;
+const RIVER_BASE_NGF = 26.8;
+
+const IGN_WMS_R = 'https://data.geopf.fr/wms-r';
+const IGN_WFS = 'https://data.geopf.fr/wfs/ows';
+const MNT_LAYER = 'IGNF_LIDAR-HD_MNT_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93';
 
 const OUT_DIR = path.resolve(process.cwd(), 'public', 'tiles');
-
-/**
- * Evaluate Seine river distance & Paris Centre topographic elevation (NGF meters).
- * Models the Seine splitting around Île de la Cité & Île Saint-Louis, low/high quays,
- * and rising slopes toward Montagne Sainte-Geneviève (South) and Marais/Châtelet (North).
- */
-function evaluateParisTopography(lx, ly) {
-  const dx = lx - ORIGIN_X;
-  const dy = ly - ORIGIN_Y_LAMBERT; // +North, -South
-
-  // Main Seine axis running WNW -> ESE through Paris Centre
-  const riverCenterY = -0.18 * dx + 25 * Math.sin(dx / 380);
-  const distToAxis = Math.abs(dy - riverCenterY);
-
-  // Île de la Cité & Île Saint-Louis split the river around dx in [-360..420]
-  const inIslandBand = dx > -360 && dx < 460;
-  const islandWidth = inIslandBand ? 68 * Math.exp(-Math.pow((dx - 20) / 360, 2)) : 0;
-
-  let isRiver = false;
-  let distToWater = 0;
-
-  if (islandWidth > 12) {
-    // North arm & South arm around the islands
-    const armOffset = islandWidth + 32;
-    const dNorthArm = Math.abs(dy - (riverCenterY + armOffset));
-    const dSouthArm = Math.abs(dy - (riverCenterY - armOffset));
-    const dIslandCore = Math.abs(dy - riverCenterY);
-
-    if (dNorthArm < 28 || dSouthArm < 28) {
-      isRiver = true;
-      distToWater = 0;
-    } else if (dIslandCore < islandWidth) {
-      // On Île de la Cité / Île Saint-Louis
-      distToWater = Math.min(dNorthArm - 28, dSouthArm - 28);
-    } else {
-      distToWater = Math.min(dNorthArm - 28, dSouthArm - 28);
-    }
-  } else {
-    if (distToAxis < 62) {
-      isRiver = true;
-      distToWater = 0;
-    } else {
-      distToWater = distToAxis - 62;
-    }
-  }
-
-  if (isRiver) {
-    return { elevation: RIVER_BASE_NGF - 1.2, isRiver: true };
-  }
-
-  // Bank / quay profile: low quays (27.4 - 28.8m) then embankment wall (31m+), then urban slope
-  let elevation = RIVER_BASE_NGF + 0.85;
-  if (distToWater < 22) {
-    // Lower quay (voies sur berges)
-    elevation = RIVER_BASE_NGF + 0.8 + (distToWater / 22) * 1.4;
-  } else if (distToWater < 40) {
-    // Quay wall / embankment transition
-    elevation = RIVER_BASE_NGF + 2.2 + ((distToWater - 22) / 18) * 2.5;
-  } else {
-    // Urban plateau + south hill (Montagne Sainte-Geneviève) + north Marais gentle rise
-    const plateauBase = RIVER_BASE_NGF + 4.7;
-    const southHill = dy < -140 ? Math.pow((-dy - 140) / 140, 1.35) * 3.8 : 0;
-    const northRise = dy > 180 ? ((dy - 180) / 300) * 2.4 : 0;
-    const microRelief =
-      0.45 * Math.sin(dx / 110) * Math.cos(dy / 95) + 0.25 * Math.sin((dx + dy) / 65);
-    elevation = plateauBase + southHill + northRise + microRelief;
-
-    // Island core sits lower (~29.2m - 30.8m)
-    if (islandWidth > 12 && Math.abs(dy - riverCenterY) < islandWidth) {
-      elevation = RIVER_BASE_NGF + 2.6 + (distToWater / islandWidth) * 1.8 + microRelief * 0.4;
-    }
-
-    // Protected low-lying basin behind North-East embankment (tests connected flood vs bathtub)
-    const basinDist = Math.hypot(dx - 310, dy - 260);
-    if (basinDist < 95) {
-      const factor = 1 - basinDist / 95;
-      elevation -= factor * 3.6;
-    }
-  }
-
-  return { elevation: Number(elevation.toFixed(2)), isRiver: false };
-}
-
-function sampleElevationFromTopography(lx, ly) {
-  return evaluateParisTopography(lx, ly).elevation;
-}
 
 function polygonArea(ring) {
   let area = 0;
@@ -120,226 +39,279 @@ function polygonCentroid(ring) {
     sx += x;
     sy += y;
   }
-  return [sx / ring.length, sy / ring.length];
+  return [sx / (ring.length || 1), sy / (ring.length || 1)];
 }
 
-function classifyBuilding(tags = {}) {
-  const amenity = tags.amenity || '';
-  const building = tags.building || '';
+function pointInRing(px, py, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i][0];
+    const yi = ring[i][1];
+    const xj = ring[j][0];
+    const yj = ring[j][1];
+    const intersect =
+      yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi + 1e-12) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function sampleElevationBilinear(elevations, minX, maxY, tileSize, lx, ly) {
+  const u = Math.max(0, Math.min(1, (lx - minX) / tileSize));
+  const v = Math.max(0, Math.min(1, (maxY - ly) / tileSize));
+  const fx = u * (MNT_RES - 1);
+  const fy = v * (MNT_RES - 1);
+  const x0 = Math.floor(fx);
+  const y0 = Math.floor(fy);
+  const x1 = Math.min(MNT_RES - 1, x0 + 1);
+  const y1 = Math.min(MNT_RES - 1, y0 + 1);
+  const tx = fx - x0;
+  const ty = fy - y0;
+  const h00 = elevations[y0 * MNT_RES + x0];
+  const h10 = elevations[y0 * MNT_RES + x1];
+  const h01 = elevations[y1 * MNT_RES + x0];
+  const h11 = elevations[y1 * MNT_RES + x1];
+  return (h00 * (1 - tx) + h10 * tx) * (1 - ty) + (h01 * (1 - tx) + h11 * tx) * ty;
+}
+
+function classifyBdTopoUsage(usage1, nature) {
+  const u = typeof usage1 === 'string' ? usage1.toLowerCase() : '';
+  const n = typeof nature === 'string' ? nature.toLowerCase() : '';
   if (
-    ['hospital', 'school', 'university', 'townhall', 'police', 'fire_station', 'courthouse', 'theatre', 'library'].includes(
-      amenity,
-    ) ||
-    ['cathedral', 'church', 'civic', 'public', 'hospital', 'school'].includes(building)
+    u.includes('public') ||
+    u.includes('religieux') ||
+    u.includes('enseignement') ||
+    u.includes('santé') ||
+    n.includes('église') ||
+    n.includes('mairie')
   ) {
     return 'erp';
   }
-  if (['commercial', 'retail', 'office', 'hotel'].includes(building) || tags.shop) {
+  if (u.includes('commercial') || u.includes('industriel') || u.includes('tertiaire')) {
     return 'commercial';
   }
   return 'residential';
 }
 
-async function fetchOsmBuildings(minLon, minLat, maxLon, maxLat) {
-  const query = `[out:json][timeout:20];(way["building"](${minLat},${minLon},${maxLat},${maxLon}););out body;>;out skel qt;`;
-  const url = 'https://overpass-api.de/api/interpreter';
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 18000);
-
-  try {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: `data=${encodeURIComponent(query)}`,
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-
-    const nodes = new Map();
-    for (const el of data.elements) {
-      if (el.type === 'node') {
-        nodes.set(el.id, [el.lon, el.lat]);
-      }
+async function fetchWithTimeout(url, timeoutMs = 30000, retries = 2) {
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, { signal: controller.signal });
+      if (res.ok || attempt === retries) return res;
+    } catch (err) {
+      if (attempt === retries) throw err;
+    } finally {
+      clearTimeout(timer);
     }
-
-    const buildings = [];
-    for (const el of data.elements) {
-      if (el.type !== 'way' || !Array.isArray(el.nodes) || el.nodes.length < 4) continue;
-      const ring = [];
-      for (const nid of el.nodes) {
-        const ll = nodes.get(nid);
-        if (!ll) continue;
-        const [lx, ly] = proj4('WGS84', 'EPSG:2154', ll);
-        ring.push([Number(lx.toFixed(2)), Number(ly.toFixed(2))]);
-      }
-      if (ring.length < 4) continue;
-      // Remove duplicate closing point for THREE.Shape
-      if (ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1]) {
-        ring.pop();
-      }
-      if (ring.length < 3) continue;
-
-      const areaM2 = polygonArea(ring);
-      if (areaM2 < 20 || areaM2 > 40000) continue;
-
-      const [cx, cy] = polygonCentroid(ring);
-      const topo = evaluateParisTopography(cx, cy);
-      if (topo.isRiver) continue;
-
-      const tags = el.tags || {};
-      const parsedLevels = parseFloat(tags['building:levels']);
-      const levels = Number.isFinite(parsedLevels) && parsedLevels > 0 ? Math.round(parsedLevels) : 5;
-      const parsedHeight = parseFloat(tags.height);
-      const height =
-        Number.isFinite(parsedHeight) && parsedHeight > 2 ? parsedHeight : Math.max(4, levels * 3.1);
-
-      buildings.push({
-        id: `osm_${el.id}`,
-        footprint: ring,
-        baseElevation: topo.elevation,
-        height: Number(height.toFixed(1)),
-        levels,
-        areaM2: Number(areaM2.toFixed(1)),
-        category: classifyBuilding(tags),
-        name: tags.name || undefined,
-        cx,
-        cy,
-      });
-    }
-    return buildings;
-  } catch (err) {
-    clearTimeout(timer);
-    console.warn(`Overpass indisponible (${err.message}), génération de îlots parisiens synthétiques.`);
-    return null;
+    await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
   }
 }
 
-function generateSyntheticParisBuildings(minX, minY, maxX, maxY) {
+async function fetchIgnMnt(minX, minY, maxX, maxY) {
+  const params = new URLSearchParams({
+    SERVICE: 'WMS',
+    VERSION: '1.3.0',
+    REQUEST: 'GetMap',
+    LAYERS: MNT_LAYER,
+    FORMAT: 'image/geotiff',
+    STYLES: '',
+    CRS: 'EPSG:2154',
+    BBOX: `${minX},${minY},${maxX},${maxY}`,
+    WIDTH: String(MNT_RES),
+    HEIGHT: String(MNT_RES),
+  });
+  const res = await fetchWithTimeout(`${IGN_WMS_R}?${params.toString()}`, 15000);
+  if (!res.ok) throw new Error(`IGN WMS-R MNT error ${res.status}`);
+  const buffer = await res.arrayBuffer();
+  const tiff = await fromArrayBuffer(buffer);
+  const image = await tiff.getImage();
+  const rasters = await image.readRasters();
+  const band = rasters[0];
+  const elevations = new Array(MNT_RES * MNT_RES);
+  for (let i = 0; i < elevations.length; i++) {
+    const val = band[i];
+    elevations[i] = Number.isFinite(val) && val > -100 && val < 5000 ? Number(val.toFixed(2)) : RIVER_BASE_NGF;
+  }
+  return elevations;
+}
+
+async function fetchWfs(typeNames, minX, minY, maxX, maxY) {
+  const params = new URLSearchParams({
+    service: 'WFS',
+    version: '2.0.0',
+    request: 'GetFeature',
+    typeNames,
+    outputFormat: 'application/json',
+    srsName: 'EPSG:2154',
+    bbox: `${minX},${minY},${maxX},${maxY},EPSG:2154`,
+    count: '500',
+  });
+  const res = await fetchWithTimeout(`${IGN_WFS}?${params.toString()}`, 15000);
+  if (!res.ok) throw new Error(`IGN WFS ${typeNames} error ${res.status}`);
+  return res.json();
+}
+
+async function buildTileFromIgn(ix, iz, hydroRings) {
+  const id = `tile_${ix}_${iz}`;
+  const centerX = Number((ORIGIN_X + ix * TILE_SIZE).toFixed(2));
+  const centerZ = Number((ORIGIN_Y_LAMBERT - iz * TILE_SIZE).toFixed(2));
+  const half = TILE_SIZE / 2;
+  const minX = centerX - half;
+  const maxX = centerX + half;
+  const minY = centerZ - half;
+  const maxY = centerZ + half;
+
+  const [elevations, buildingsFc] = await Promise.all([
+    fetchIgnMnt(minX, minY, maxX, maxY),
+    fetchWfs('BDTOPO_V3:batiment', minX, minY, maxX, maxY),
+  ]);
+
+  const riverMask = new Array(MNT_RES * MNT_RES).fill(0);
+  for (let r = 0; r < MNT_RES; r++) {
+    const v = r / (MNT_RES - 1);
+    const ly = maxY - v * TILE_SIZE;
+    for (let c = 0; c < MNT_RES; c++) {
+      const u = c / (MNT_RES - 1);
+      const lx = minX + u * TILE_SIZE;
+      const idx = r * MNT_RES + c;
+      if (
+        (hydroRings.length > 0 && hydroRings.some((ring) => pointInRing(lx, ly, ring))) ||
+        elevations[idx] <= RIVER_BASE_NGF
+      ) {
+        riverMask[idx] = 1;
+      }
+    }
+  }
+
   const buildings = [];
-  let seq = 1;
-  const step = 42;
-  for (let x = minX + 18; x < maxX - 18; x += step) {
-    for (let y = minY + 18; y < maxY - 18; y += step) {
-      const jitterX = Math.sin(x * 0.13 + y * 0.07) * 5;
-      const jitterY = Math.cos(x * 0.09 - y * 0.11) * 5;
-      const cx = x + jitterX;
-      const cy = y + jitterY;
+  for (const f of buildingsFc.features ?? []) {
+    if (!f.geometry) continue;
+    const polygons = [];
+    if (f.geometry.type === 'Polygon') {
+      polygons.push(f.geometry.coordinates);
+    } else if (f.geometry.type === 'MultiPolygon') {
+      polygons.push(...f.geometry.coordinates);
+    }
 
-      const topo = evaluateParisTopography(cx, cy);
-      if (topo.isRiver) continue;
+    for (const polyRings of polygons) {
+      if (!polyRings[0]) continue;
+      const toRing = (raw) => {
+        const ring = raw.map((pt) => [Number(pt[0].toFixed(2)), Number(pt[1].toFixed(2))]);
+        if (
+          ring.length > 1 &&
+          ring[0][0] === ring[ring.length - 1][0] &&
+          ring[0][1] === ring[ring.length - 1][1]
+        ) {
+          ring.pop();
+        }
+        return ring;
+      };
 
-      const w = 14 + (Math.abs(Math.sin(x * 0.31)) * 14);
-      const h = 12 + (Math.abs(Math.cos(y * 0.27)) * 12);
-      const ring = [
-        [Number((cx - w / 2).toFixed(2)), Number((cy - h / 2).toFixed(2))],
-        [Number((cx + w / 2).toFixed(2)), Number((cy - h / 2).toFixed(2))],
-        [Number((cx + w / 2).toFixed(2)), Number((cy + h / 2).toFixed(2))],
-        [Number((cx - w / 2).toFixed(2)), Number((cy + h / 2).toFixed(2))],
-      ];
-      const levels = 4 + (seq % 4);
-      const isErp = seq % 19 === 0;
+      const ring = toRing(polyRings[0]);
+      if (ring.length < 3) continue;
+      const holes = polyRings.slice(1).map(toRing).filter((h) => h.length >= 3);
+
+      const [cx, cy] = polygonCentroid(ring);
+      if (cx < minX || cx >= maxX || cy < minY || cy >= maxY) continue;
+
+      const areaM2 = polygonArea(ring);
+      if (areaM2 < 10) continue;
+
+      const props = f.properties ?? {};
+      const levels =
+        typeof props.nombre_d_etages === 'number' && props.nombre_d_etages > 0
+          ? Math.round(props.nombre_d_etages)
+          : 4;
+      const height =
+        typeof props.hauteur === 'number' && props.hauteur > 1
+          ? props.hauteur
+          : Math.max(4, levels * 3.1);
+      const baseElevation =
+        typeof props.altitude_minimale_sol === 'number'
+          ? props.altitude_minimale_sol
+          : sampleElevationBilinear(elevations, minX, maxY, TILE_SIZE, cx, cy);
+      const dwellingsCount =
+        typeof props.nombre_de_logements === 'number' && props.nombre_de_logements > 0
+          ? props.nombre_de_logements
+          : undefined;
+
       buildings.push({
-        id: `syn_${seq++}`,
+        id: String(props.cleabs ?? f.id ?? `bdt_${buildings.length}`),
         footprint: ring,
-        baseElevation: topo.elevation,
-        height: Number((levels * 3.1).toFixed(1)),
+        ...(holes.length > 0 ? { holes } : {}),
+        baseElevation: Number(baseElevation.toFixed(2)),
+        height: Number(height.toFixed(1)),
         levels,
-        areaM2: Number((w * h).toFixed(1)),
-        category: isErp ? 'erp' : seq % 4 === 0 ? 'commercial' : 'residential',
-        name: isErp ? `Équipement public #${seq}` : undefined,
-        cx,
-        cy,
+        areaM2: Number(areaM2.toFixed(1)),
+        category: classifyBdTopoUsage(props.usage_1, props.nature),
+        ...(dwellingsCount !== undefined ? { dwellingsCount } : {}),
       });
     }
   }
-  return buildings;
+
+  return {
+    id,
+    ix,
+    iz,
+    centerX,
+    centerZ,
+    tileSize: TILE_SIZE,
+    cols: MNT_RES,
+    rows: MNT_RES,
+    elevations,
+    riverMask,
+    buildings,
+  };
 }
 
 async function main() {
   fs.mkdirSync(OUT_DIR, { recursive: true });
+  const manifestTiles = [];
+  let totalBuildings = 0;
 
   const halfSpan = (GRID_HALF + 0.5) * TILE_SIZE;
-  const minX = ORIGIN_X - halfSpan;
-  const maxX = ORIGIN_X + halfSpan;
-  const minY = ORIGIN_Y_LAMBERT - halfSpan;
-  const maxY = ORIGIN_Y_LAMBERT + halfSpan;
+  console.log('Téléchargement hydrographie BD TOPO (Seine)...');
+  const hydroFc = await fetchWfs(
+    'BDTOPO_V3:surface_hydrographique',
+    ORIGIN_X - halfSpan,
+    ORIGIN_Y_LAMBERT - halfSpan,
+    ORIGIN_X + halfSpan,
+    ORIGIN_Y_LAMBERT + halfSpan,
+  ).catch(() => ({ features: [] }));
 
-  const [minLon, minLat] = proj4('EPSG:2154', 'WGS84', [minX, minY]);
-  const [maxLon, maxLat] = proj4('EPSG:2154', 'WGS84', [maxX, maxY]);
-
-  console.log('Récupération des bâtiments Paris Centre (Overpass OSM)...');
-  let allBuildings = await fetchOsmBuildings(minLon, minLat, maxLon, maxLat);
-  if (!allBuildings || allBuildings.length < 50) {
-    allBuildings = generateSyntheticParisBuildings(minX, minY, maxX, maxY);
+  const hydroRings = [];
+  for (const f of hydroFc.features ?? []) {
+    if (!f.geometry) continue;
+    if (f.geometry.type === 'Polygon' && f.geometry.coordinates[0]) {
+      hydroRings.push(f.geometry.coordinates[0]);
+    } else if (f.geometry.type === 'MultiPolygon') {
+      for (const poly of f.geometry.coordinates) {
+        if (poly[0]) hydroRings.push(poly[0]);
+      }
+    }
   }
-  console.log(`Total bâtiments retenus : ${allBuildings.length}`);
 
-  const manifestTiles = [];
-
+  console.log('Téléchargement des 25 tuiles réelles IGN (MNT + BD TOPO V3) pour Paris Centre...');
   for (let iz = -GRID_HALF; iz <= GRID_HALF; iz++) {
     for (let ix = -GRID_HALF; ix <= GRID_HALF; ix++) {
-      const id = `tile_${ix}_${iz}`;
-      const centerX = Number((ORIGIN_X + ix * TILE_SIZE).toFixed(2));
-      // iz > 0 => South in Three.js (+Z), so Lambert Y decreases
-      const centerZ = Number((ORIGIN_Y_LAMBERT - iz * TILE_SIZE).toFixed(2));
-
-      const elevations = [];
-      const riverMask = [];
-      const tileMinX = centerX - TILE_SIZE / 2;
-      const tileMaxY = centerZ + TILE_SIZE / 2;
-
-      for (let r = 0; r < MNT_RES; r++) {
-        const v = r / (MNT_RES - 1);
-        const ly = tileMaxY - v * TILE_SIZE;
-        for (let c = 0; c < MNT_RES; c++) {
-          const u = c / (MNT_RES - 1);
-          const lx = tileMinX + u * TILE_SIZE;
-          const topo = evaluateParisTopography(lx, ly);
-          elevations.push(topo.elevation);
-          riverMask.push(topo.isRiver ? 1 : 0);
-        }
-      }
-
-      const tileHalf = TILE_SIZE / 2;
-      const tileBuildings = allBuildings
-        .filter(
-          (b) =>
-            b.cx >= centerX - tileHalf &&
-            b.cx < centerX + tileHalf &&
-            b.cy >= centerZ - tileHalf &&
-            b.cy < centerZ + tileHalf,
-        )
-        .map(({ cx, cy, ...rest }) => rest);
-
-      const tileData = {
-        id,
-        ix,
-        iz,
-        centerX,
-        centerZ,
-        tileSize: TILE_SIZE,
-        cols: MNT_RES,
-        rows: MNT_RES,
-        elevations,
-        riverMask,
-        buildings: tileBuildings,
-      };
-
-      const fileName = `${id}.json`;
+      const tileData = await buildTileFromIgn(ix, iz, hydroRings);
+      const fileName = `${tileData.id}.json`;
       fs.writeFileSync(path.join(OUT_DIR, fileName), JSON.stringify(tileData));
+      totalBuildings += tileData.buildings.length;
 
       manifestTiles.push({
-        id,
+        id: tileData.id,
         ix,
         iz,
-        centerX,
-        centerZ,
+        centerX: tileData.centerX,
+        centerZ: tileData.centerZ,
         file: `/tiles/${fileName}`,
         pointCount: MNT_RES * MNT_RES,
-        buildingCount: tileBuildings.length,
+        buildingCount: tileData.buildings.length,
       });
+      console.log(`  ✓ ${tileData.id} : ${tileData.buildings.length} bâtiments BD TOPO`);
     }
   }
 
@@ -355,7 +327,10 @@ async function main() {
   };
 
   fs.writeFileSync(path.join(OUT_DIR, 'manifest.json'), JSON.stringify(manifest, null, 2));
-  console.log(`Manifest et ${manifestTiles.length} tuiles générés dans ${OUT_DIR}`);
+  console.log(`Terminé : 25 tuiles réelles (${totalBuildings} bâtiments BD TOPO) dans ${OUT_DIR}`);
 }
 
-main();
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
