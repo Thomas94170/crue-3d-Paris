@@ -1,10 +1,8 @@
 import './style.css';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import type { TileData, TileManifest } from './types/tiles';
-import { createTerrainMesh } from './scene/TerrainMesh';
-import { createBuildingsLayer } from './scene/BuildingsLayer';
-import { lambert93ToLocal } from './geo/projection';
+import type { TileManifest } from './types/tiles';
+import { TileManager } from './scene/TileManager';
 
 async function bootstrap(): Promise<void> {
   const canvas = document.getElementById('scene-canvas') as HTMLCanvasElement;
@@ -18,7 +16,7 @@ async function bootstrap(): Promise<void> {
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x0f172a);
-  scene.fog = new THREE.FogExp2(0x0f172a, 0.0008);
+  scene.fog = new THREE.FogExp2(0x0f172a, 0.00075);
 
   const camera = new THREE.PerspectiveCamera(
     50,
@@ -26,7 +24,7 @@ async function bootstrap(): Promise<void> {
     1,
     4000,
   );
-  camera.position.set(0, 220, 320);
+  camera.position.set(0, 260, 380);
 
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
@@ -42,44 +40,38 @@ async function bootstrap(): Promise<void> {
   dirLight.castShadow = true;
   dirLight.shadow.mapSize.set(2048, 2048);
   dirLight.shadow.camera.near = 10;
-  dirLight.shadow.camera.far = 1200;
-  const d = 400;
+  dirLight.shadow.camera.far = 1400;
+  const d = 500;
   dirLight.shadow.camera.left = -d;
   dirLight.shadow.camera.right = d;
   dirLight.shadow.camera.top = d;
   dirLight.shadow.camera.bottom = -d;
   scene.add(dirLight);
 
-  // Load manifest and initial central tile (0, 0)
+  const tilesGroup = new THREE.Group();
+  scene.add(tilesGroup);
+
   const manifestRes = await fetch('/tiles/manifest.json');
   const manifest: TileManifest = await manifestRes.json();
 
-  const centerEntry =
-    manifest.tiles.find((t) => t.ix === 0 && t.iz === 0) ?? manifest.tiles[0];
+  const updateHudStatus = (): void => {
+    const stats = tileManager.getStats();
+    const ha = (stats.coveredAreaM2 / 10000).toFixed(1);
+    statusEl.textContent = `${stats.loadedTiles} tuiles • ${stats.totalBuildings} bât. • ${ha} ha`;
+  };
 
-  if (centerEntry) {
-    const tileRes = await fetch(centerEntry.file);
-    const tile: TileData = await tileRes.json();
+  const tileManager = new TileManager(manifest, tilesGroup, undefined, updateHudStatus);
+  await tileManager.update(camera, controls.target);
+  updateHudStatus();
 
-    const tileGroup = new THREE.Group();
-    const pos = lambert93ToLocal(
-      tile.centerX,
-      tile.centerZ,
-      manifest.globalOriginX,
-      manifest.globalOriginZ,
-    );
-    tileGroup.position.set(pos.x, 0, pos.z);
-
-    tileGroup.add(createTerrainMesh(tile, manifest.globalOriginY));
-    const { mesh: buildingsMesh, buildings } = createBuildingsLayer(
-      tile,
-      manifest.globalOriginY,
-    );
-    if (buildingsMesh) tileGroup.add(buildingsMesh);
-
-    scene.add(tileGroup);
-    statusEl.textContent = `Tuile ${tile.id} • ${buildings.length} bâtiments`;
-  }
+  let lastUpdateMs = 0;
+  controls.addEventListener('change', () => {
+    const now = performance.now();
+    if (now - lastUpdateMs > 120) {
+      lastUpdateMs = now;
+      void tileManager.update(camera, controls.target);
+    }
+  });
 
   window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;
