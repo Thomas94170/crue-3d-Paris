@@ -3,8 +3,20 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { TileManifest } from './types/tiles';
 import { TileManager } from './scene/TileManager';
+import { lambert93ToLocal, localToLambert93 } from './geo/projection';
+import { MiniMap2D } from './ui/MiniMap2D';
+
+interface CameraTransition {
+  startTarget: THREE.Vector3;
+  endTarget: THREE.Vector3;
+  startCam: THREE.Vector3;
+  endCam: THREE.Vector3;
+  startTime: number;
+  durationMs: number;
+}
 
 async function bootstrap(): Promise<void> {
+  const appEl = document.getElementById('app') as HTMLDivElement;
   const canvas = document.getElementById('scene-canvas') as HTMLCanvasElement;
   const statusEl = document.getElementById('hud-status') as HTMLSpanElement;
 
@@ -54,18 +66,60 @@ async function bootstrap(): Promise<void> {
   const manifestRes = await fetch('/tiles/manifest.json');
   const manifest: TileManifest = await manifestRes.json();
 
+  let activeTransition: CameraTransition | null = null;
+
+  const syncMiniMap = (): void => {
+    const abs = localToLambert93(
+      controls.target.x,
+      controls.target.z,
+      manifest.globalOriginX,
+      manifest.globalOriginZ,
+      tileManager.floatingOriginX,
+      tileManager.floatingOriginZ,
+    );
+    miniMap.setState(abs.x, abs.y, tileManager.getActiveFootprints());
+    miniMap.renderIfDirty();
+  };
+
   const updateHudStatus = (): void => {
     const stats = tileManager.getStats();
     const ha = (stats.coveredAreaM2 / 10000).toFixed(1);
     statusEl.textContent = `${stats.loadedTiles} tuiles • ${stats.totalBuildings} bât. • ${ha} ha`;
+    syncMiniMap();
   };
 
   const tileManager = new TileManager(manifest, tilesGroup, undefined, updateHudStatus);
+
+  const miniMap = new MiniMap2D({
+    container: appEl,
+    onClick: (lambertX, lambertY) => {
+      const destLocal = lambert93ToLocal(
+        lambertX,
+        lambertY,
+        manifest.globalOriginX,
+        manifest.globalOriginZ,
+        tileManager.floatingOriginX,
+        tileManager.floatingOriginZ,
+      );
+      const offset = camera.position.clone().sub(controls.target);
+      const endTarget = new THREE.Vector3(destLocal.x, controls.target.y, destLocal.z);
+      activeTransition = {
+        startTarget: controls.target.clone(),
+        endTarget,
+        startCam: camera.position.clone(),
+        endCam: endTarget.clone().add(offset),
+        startTime: performance.now(),
+        durationMs: 650,
+      };
+    },
+  });
+
   await tileManager.update(camera, controls.target);
   updateHudStatus();
 
   let lastUpdateMs = 0;
   controls.addEventListener('change', () => {
+    syncMiniMap();
     const now = performance.now();
     if (now - lastUpdateMs > 120) {
       lastUpdateMs = now;
@@ -79,9 +133,38 @@ async function bootstrap(): Promise<void> {
     renderer.setSize(window.innerWidth, window.innerHeight);
   });
 
+  window.addEventListener('beforeunload', () => {
+    miniMap.dispose();
+    tileManager.dispose();
+  });
+
   function animate(): void {
     requestAnimationFrame(animate);
+
+    if (activeTransition) {
+      const t = Math.min(
+        1,
+        (performance.now() - activeTransition.startTime) / activeTransition.durationMs,
+      );
+      const ease = 1 - Math.pow(1 - t, 3);
+      controls.target.lerpVectors(
+        activeTransition.startTarget,
+        activeTransition.endTarget,
+        ease,
+      );
+      camera.position.lerpVectors(
+        activeTransition.startCam,
+        activeTransition.endCam,
+        ease,
+      );
+      if (t >= 1) {
+        activeTransition = null;
+        void tileManager.update(camera, controls.target);
+      }
+    }
+
     controls.update();
+    syncMiniMap();
     renderer.render(scene, camera);
   }
   animate();

@@ -49,3 +49,14 @@ body,
   background: rgba(56, 189, 248, 0.18);
   color: #7dd3fc;
 }
+
+.minimap-canvas {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+  cursor: crosshair;
+  z-index: 20;
+}
