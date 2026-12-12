@@ -12,6 +12,8 @@
     "generate-tiles": "node scripts/generate-paris-tiles.mjs"
   },
   "dependencies": {
+    "copc": "^0.0.9",
+    "laz-perf": "^0.0.7",
     "proj4": "^2.15.0",
     "three": "^0.174.0"
   },
