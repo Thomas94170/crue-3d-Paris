@@ -1,0 +1,261 @@
+{
+  "globalOriginX": 652296.97,
+  "globalOriginY": 26.5,
+  "globalOriginZ": 6861636.36,
+  "tileSize": 250,
+  "gridCols": 5,
+  "gridRows": 5,
+  "riverBaseElevation": 26.5,
+  "tiles": [
+    {
+      "id": "tile_-2_-2",
+      "ix": -2,
+      "iz": -2,
+      "centerX": 651796.97,
+      "centerZ": 6862136.36,
+      "file": "/tiles/tile_-2_-2.json",
+      "pointCount": 1024,
+      "buildingCount": 30
+    },
+    {
+      "id": "tile_-1_-2",
+      "ix": -1,
+      "iz": -2,
+      "centerX": 652046.97,
+      "centerZ": 6862136.36,
+      "file": "/tiles/tile_-1_-2.json",
+      "pointCount": 1024,
+      "buildingCount": 30
+    },
+    {
+      "id": "tile_0_-2",
+      "ix": 0,
+      "iz": -2,
+      "centerX": 652296.97,
+      "centerZ": 6862136.36,
+      "file": "/tiles/tile_0_-2.json",
+      "pointCount": 1024,
+      "buildingCount": 30
+    },
+    {
+      "id": "tile_1_-2",
+      "ix": 1,
+      "iz": -2,
+      "centerX": 652546.97,
+      "centerZ": 6862136.36,
+      "file": "/tiles/tile_1_-2.json",
+      "pointCount": 1024,
+      "buildingCount": 30
+    },
+    {
+      "id": "tile_2_-2",
+      "ix": 2,
+      "iz": -2,
+      "centerX": 652796.97,
+      "centerZ": 6862136.36,
+      "file": "/tiles/tile_2_-2.json",
+      "pointCount": 1024,
+      "buildingCount": 25
+    },
+    {
+      "id": "tile_-2_-1",
+      "ix": -2,
+      "iz": -1,
+      "centerX": 651796.97,
+      "centerZ": 6861886.36,
+      "file": "/tiles/tile_-2_-1.json",
+      "pointCount": 1024,
+      "buildingCount": 36
+    },
+    {
+      "id": "tile_-1_-1",
+      "ix": -1,
+      "iz": -1,
+      "centerX": 652046.97,
+      "centerZ": 6861886.36,
+      "file": "/tiles/tile_-1_-1.json",
+      "pointCount": 1024,
+      "buildingCount": 36
+    },
+    {
+      "id": "tile_0_-1",
+      "ix": 0,
+      "iz": -1,
+      "centerX": 652296.97,
+      "centerZ": 6861886.36,
+      "file": "/tiles/tile_0_-1.json",
+      "pointCount": 1024,
+      "buildingCount": 36
+    },
+    {
+      "id": "tile_1_-1",
+      "ix": 1,
+      "iz": -1,
+      "centerX": 652546.97,
+      "centerZ": 6861886.36,
+      "file": "/tiles/tile_1_-1.json",
+      "pointCount": 1024,
+      "buildingCount": 36
+    },
+    {
+      "id": "tile_2_-1",
+      "ix": 2,
+      "iz": -1,
+      "centerX": 652796.97,
+      "centerZ": 6861886.36,
+      "file": "/tiles/tile_2_-1.json",
+      "pointCount": 1024,
+      "buildingCount": 30
+    },
+    {
+      "id": "tile_-2_0",
+      "ix": -2,
+      "iz": 0,
+      "centerX": 651796.97,
+      "centerZ": 6861636.36,
+      "file": "/tiles/tile_-2_0.json",
+      "pointCount": 1024,
+      "buildingCount": 19
+    },
+    {
+      "id": "tile_-1_0",
+      "ix": -1,
+      "iz": 0,
+      "centerX": 652046.97,
+      "centerZ": 6861636.36,
+      "file": "/tiles/tile_-1_0.json",
+      "pointCount": 1024,
+      "buildingCount": 22
+    },
+    {
+      "id": "tile_0_0",
+      "ix": 0,
+      "iz": 0,
+      "centerX": 652296.97,
+      "centerZ": 6861636.36,
+      "file": "/tiles/tile_0_0.json",
+      "pointCount": 1024,
+      "buildingCount": 21
+    },
+    {
+      "id": "tile_1_0",
+      "ix": 1,
+      "iz": 0,
+      "centerX": 652546.97,
+      "centerZ": 6861636.36,
+      "file": "/tiles/tile_1_0.json",
+      "pointCount": 1024,
+      "buildingCount": 23
+    },
+    {
+      "id": "tile_2_0",
+      "ix": 2,
+      "iz": 0,
+      "centerX": 652796.97,
+      "centerZ": 6861636.36,
+      "file": "/tiles/tile_2_0.json",
+      "pointCount": 1024,
+      "buildingCount": 17
+    },
+    {
+      "id": "tile_-2_1",
+      "ix": -2,
+      "iz": 1,
+      "centerX": 651796.97,
+      "centerZ": 6861386.36,
+      "file": "/tiles/tile_-2_1.json",
+      "pointCount": 1024,
+      "buildingCount": 36
+    },
+    {
+      "id": "tile_-1_1",
+      "ix": -1,
+      "iz": 1,
+      "centerX": 652046.97,
+      "centerZ": 6861386.36,
+      "file": "/tiles/tile_-1_1.json",
+      "pointCount": 1024,
+      "buildingCount": 36
+    },
+    {
+      "id": "tile_0_1",
+      "ix": 0,
+      "iz": 1,
+      "centerX": 652296.97,
+      "centerZ": 6861386.36,
+      "file": "/tiles/tile_0_1.json",
+      "pointCount": 1024,
+      "buildingCount": 36
+    },
+    {
+      "id": "tile_1_1",
+      "ix": 1,
+      "iz": 1,
+      "centerX": 652546.97,
+      "centerZ": 6861386.36,
+      "file": "/tiles/tile_1_1.json",
+      "pointCount": 1024,
+      "buildingCount": 36
+    },
+    {
+      "id": "tile_2_1",
+      "ix": 2,
+      "iz": 1,
+      "centerX": 652796.97,
+      "centerZ": 6861386.36,
+      "file": "/tiles/tile_2_1.json",
+      "pointCount": 1024,
+      "buildingCount": 30
+    },
+    {
+      "id": "tile_-2_2",
+      "ix": -2,
+      "iz": 2,
+      "centerX": 651796.97,
+      "centerZ": 6861136.36,
+      "file": "/tiles/tile_-2_2.json",
+      "pointCount": 1024,
+      "buildingCount": 36
+    },
+    {
+      "id": "tile_-1_2",
+      "ix": -1,
+      "iz": 2,
+      "centerX": 652046.97,
+      "centerZ": 6861136.36,
+      "file": "/tiles/tile_-1_2.json",
+      "pointCount": 1024,
+      "buildingCount": 36
+    },
+    {
+      "id": "tile_0_2",
+      "ix": 0,
+      "iz": 2,
+      "centerX": 652296.97,
+      "centerZ": 6861136.36,
+      "file": "/tiles/tile_0_2.json",
+      "pointCount": 1024,
+      "buildingCount": 36
+    },
+    {
+      "id": "tile_1_2",
+      "ix": 1,
+      "iz": 2,
+      "centerX": 652546.97,
+      "centerZ": 6861136.36,
+      "file": "/tiles/tile_1_2.json",
+      "pointCount": 1024,
+      "buildingCount": 36
+    },
+    {
+      "id": "tile_2_2",
+      "ix": 2,
+      "iz": 2,
+      "centerX": 652796.97,
+      "centerZ": 6861136.36,
+      "file": "/tiles/tile_2_2.json",
+      "pointCount": 1024,
+      "buildingCount": 30
+    }
+  ]
+}
