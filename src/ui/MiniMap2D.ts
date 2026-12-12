@@ -112,9 +112,12 @@ export class MiniMap2D {
   }
 
   private handleClick(e: MouseEvent): void {
+    if (!Number.isFinite(this.targetLambertX) || !Number.isFinite(this.targetLambertY)) {
+      return;
+    }
     const rect = this.canvas.getBoundingClientRect();
-    const offsetX = e.clientX - rect.left - MINIMAP_SIZE_PX / 2;
-    const offsetY = e.clientY - rect.top - MINIMAP_SIZE_PX / 2;
+    const offsetX = e.clientX - rect.left - rect.width / 2;
+    const offsetY = e.clientY - rect.top - rect.height / 2;
     const clicked = computeClickedLambertFromOffset(
       this.targetLambertX,
       this.targetLambertY,
@@ -122,7 +125,9 @@ export class MiniMap2D {
       offsetY,
       OSM_ZOOM,
     );
-    this.onClickCallback(clicked.x, clicked.y);
+    if (Number.isFinite(clicked.x) && Number.isFinite(clicked.y)) {
+      this.onClickCallback(clicked.x, clicked.y);
+    }
   }
 
   private getOrLoadOsmTile(tx: number, ty: number): CachedTile {

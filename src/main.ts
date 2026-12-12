@@ -161,14 +161,44 @@ async function bootstrap(): Promise<void> {
     updateFloodSimulation();
   });
 
-  const tileManager = new TileManager(manifest, tilesGroup, undefined, updateHudStatus);
+  const tileManager = new TileManager(
+    manifest,
+    tilesGroup,
+    undefined,
+    updateHudStatus,
+    (dx, dz) => {
+      if (activeTransition) {
+        activeTransition.startTarget.x -= dx;
+        activeTransition.startTarget.z -= dz;
+        activeTransition.endTarget.x -= dx;
+        activeTransition.endTarget.z -= dz;
+        activeTransition.startCam.x -= dx;
+        activeTransition.startCam.z -= dz;
+        activeTransition.endCam.x -= dx;
+        activeTransition.endCam.z -= dz;
+      }
+    },
+  );
 
   const miniMap = new MiniMap2D({
     container: appEl,
     onClick: (lambertX, lambertY) => {
+      if (!Number.isFinite(lambertX) || !Number.isFinite(lambertY)) return;
+
+      // Clamp jump distance within 2 km of manifest origin to avoid runaway coordinates
+      const maxJumpM = 2000;
+      const clampedX = Math.max(
+        manifest.globalOriginX - maxJumpM,
+        Math.min(manifest.globalOriginX + maxJumpM, lambertX),
+      );
+      const clampedY = Math.max(
+        manifest.globalOriginZ - maxJumpM,
+        Math.min(manifest.globalOriginZ + maxJumpM, lambertY),
+      );
+
       const destLocal = lambert93ToLocal(
-        lambertX,
-        lambertY,
+        clampedX,
+        clampedY,
         manifest.globalOriginX,
         manifest.globalOriginZ,
         tileManager.floatingOriginX,
@@ -185,6 +215,10 @@ async function bootstrap(): Promise<void> {
         durationMs: 650,
       };
     },
+  });
+
+  controls.addEventListener('start', () => {
+    activeTransition = null;
   });
 
   await tileManager.update(camera, controls.target);
@@ -295,6 +329,11 @@ async function bootstrap(): Promise<void> {
         activeTransition.endCam,
         ease,
       );
+      const now = performance.now();
+      if (now - lastUpdateMs > 120) {
+        lastUpdateMs = now;
+        void tileManager.update(camera, controls.target);
+      }
       if (t >= 1) {
         activeTransition = null;
         void tileManager.update(camera, controls.target);

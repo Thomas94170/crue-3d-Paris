@@ -52,6 +52,7 @@ export class TileManager {
   private readonly tileByGrid = new Map<string, TileManifestEntry>();
   private readonly fetcher: TileFetcher;
   private onTilesChanged?: () => void;
+  private onFloatingOriginShift?: (dx: number, dz: number) => void;
 
   constructor(
     manifest: TileManifest,
@@ -62,11 +63,13 @@ export class TileManager {
       return res.json();
     },
     onTilesChanged?: () => void,
+    onFloatingOriginShift?: (dx: number, dz: number) => void,
   ) {
     this.manifest = manifest;
     this.rootGroup = rootGroup;
     this.fetcher = fetcher;
     this.onTilesChanged = onTilesChanged;
+    this.onFloatingOriginShift = onFloatingOriginShift;
 
     for (const entry of manifest.tiles) {
       this.tileByGrid.set(`${entry.ix}_${entry.iz}`, entry);
@@ -99,6 +102,7 @@ export class TileManager {
       tile.group.position.z -= dz;
     }
 
+    this.onFloatingOriginShift?.(dx, dz);
     return true;
   }
 
