@@ -42,6 +42,29 @@ export interface CopcWorkerError {
 
 let lazPerfPromise: Promise<LazPerf> | null = null;
 const activeControllers = new Map<string, AbortController>();
+const copcHeaderCache = new Map<string, Promise<Copc>>();
+const hierarchyPageCache = new Map<string, Promise<Hierarchy.Subtree>>();
+
+const MAX_RETRIES_429 = 3;
+const BASE_BACKOFF_MS = 800;
+
+function sleepWithAbort(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
 
 function getLazPerf(): Promise<LazPerf> {
   if (!lazPerfPromise) {
@@ -54,15 +77,64 @@ function getLazPerf(): Promise<LazPerf> {
 
 function createAbortableHttpGetter(url: string, signal: AbortSignal): Getter {
   return async (begin: number, end: number): Promise<Uint8Array> => {
-    const res = await fetch(url, {
-      headers: { Range: `bytes=${begin}-${end - 1}` },
-      signal,
-    });
-    if (!res.ok && res.status !== 206) {
-      throw new Error(`HTTP Range failed (${res.status}) for ${url}`);
+    let attempt = 0;
+    while (true) {
+      const res = await fetch(url, {
+        headers: { Range: `bytes=${begin}-${end - 1}` },
+        signal,
+      });
+
+      if (res.status === 429 || res.status === 503) {
+        if (attempt >= MAX_RETRIES_429) {
+          throw new Error(`HTTP ${res.status} rate-limited for ${url}`);
+        }
+        const retryAfterHeader = res.headers.get('retry-after');
+        const retryAfterMs = retryAfterHeader
+          ? Number(retryAfterHeader) * 1000
+          : BASE_BACKOFF_MS * Math.pow(2, attempt);
+        const delayMs = Number.isFinite(retryAfterMs) && retryAfterMs > 0
+          ? retryAfterMs
+          : BASE_BACKOFF_MS * Math.pow(2, attempt);
+        attempt++;
+        await sleepWithAbort(delayMs, signal);
+        continue;
+      }
+
+      if (!res.ok && res.status !== 206) {
+        throw new Error(`HTTP Range failed (${res.status}) for ${url}`);
+      }
+      return new Uint8Array(await res.arrayBuffer());
     }
-    return new Uint8Array(await res.arrayBuffer());
   };
+}
+
+function getCachedCopc(url: string, getter: Getter): Promise<Copc> {
+  let cached = copcHeaderCache.get(url);
+  if (!cached) {
+    cached = Copc.create(getter).catch((err) => {
+      copcHeaderCache.delete(url);
+      throw err;
+    });
+    copcHeaderCache.set(url, cached);
+  }
+  return cached;
+}
+
+function getCachedHierarchyPage(
+  url: string,
+  getter: Getter,
+  page: Hierarchy.Page,
+): Promise<Hierarchy.Subtree> {
+  const key = `${url}:${page.pageOffset}:${page.pageLength}`;
+  let cached = hierarchyPageCache.get(key);
+  if (!cached) {
+    cached = Copc.loadHierarchyPage(getter, page).catch((err) => {
+      hierarchyPageCache.delete(key);
+      throw err;
+    });
+    hierarchyPageCache.set(key, cached);
+  }
+  return cached;
 }
 
 function parseNodeKey(key: string): [number, number, number, number] {
@@ -128,7 +200,7 @@ self.onmessage = async (event: MessageEvent<CopcWorkerRequest | CopcWorkerAbort>
     for (const url of msg.urls) {
       if (controller.signal.aborted) break;
       const getter = createAbortableHttpGetter(url, controller.signal);
-      const copc = await Copc.create(getter);
+      const copc = await getCachedCopc(url, getter);
       const cube = copc.info.cube;
 
       const pageQueue: Hierarchy.Page[] = [copc.info.rootHierarchyPage];
@@ -136,19 +208,19 @@ self.onmessage = async (event: MessageEvent<CopcWorkerRequest | CopcWorkerAbort>
 
       while (pageQueue.length > 0 && !controller.signal.aborted) {
         const page = pageQueue.shift()!;
-        const subtree = await Copc.loadHierarchyPage(getter, page);
+        const subtree = await getCachedHierarchyPage(url, getter, page);
 
         for (const [key, node] of Object.entries(subtree.nodes)) {
           if (!node) continue;
           const [depth] = parseNodeKey(key);
-          if (depth <= 4 && nodeIntersectsBBox(key, cube, msg.minX, msg.minY, msg.maxX, msg.maxY)) {
+          if (depth <= 3 && nodeIntersectsBBox(key, cube, msg.minX, msg.minY, msg.maxX, msg.maxY)) {
             nodesToLoad.push({ key, node });
           }
         }
         for (const [key, subPage] of Object.entries(subtree.pages)) {
           if (!subPage) continue;
           const [depth] = parseNodeKey(key);
-          if (depth <= 4 && nodeIntersectsBBox(key, cube, msg.minX, msg.minY, msg.maxX, msg.maxY)) {
+          if (depth <= 3 && nodeIntersectsBBox(key, cube, msg.minX, msg.minY, msg.maxX, msg.maxY)) {
             pageQueue.push(subPage);
           }
         }

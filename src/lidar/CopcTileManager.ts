@@ -12,8 +12,8 @@ export const COPC_TILE_SIZE_M = 200;
 export const COPC_LOAD_RADIUS = 1; // 3x3 = 600m x 600m
 export const COPC_UNLOAD_RADIUS = 3;
 export const COPC_FLOATING_ORIGIN_THRESHOLD_M = 400;
-const MAX_POINTS_PER_TILE = 80000;
-const MAX_CONCURRENT_JOBS = 2;
+const MAX_POINTS_PER_TILE = 60000;
+const MAX_CONCURRENT_JOBS = 1;
 
 export interface LoadedCopcTile {
   key: string;
@@ -374,7 +374,9 @@ export class CopcTileManager {
 
       this.onTilesChanged?.();
     } catch (err) {
-      if ((err as Error)?.name !== 'AbortError') {
+      const msg = (err as Error)?.message ?? '';
+      // Don't permanently blacklist tiles on transient 429/503 rate limits
+      if ((err as Error)?.name !== 'AbortError' && !msg.includes('429') && !msg.includes('503')) {
         this.failedKeys.add(job.key);
       }
     } finally {
