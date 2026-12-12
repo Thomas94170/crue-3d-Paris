@@ -12,6 +12,8 @@ import {
   computeConnectedFloodGrid,
   isLambertPointFlooded,
 } from './simulation/floodPropagation';
+import { computeFloodKPI } from './simulation/floodKPI';
+import type { BuildingFeature } from './types/tiles';
 
 interface CameraTransition {
   startTarget: THREE.Vector3;
@@ -28,6 +30,11 @@ async function bootstrap(): Promise<void> {
   const statusEl = document.getElementById('hud-status') as HTMLSpanElement;
   const waterSlider = document.getElementById('water-slider') as HTMLInputElement;
   const waterLevelLabel = document.getElementById('water-level-label') as HTMLElement;
+  const kpiBuildingsEl = document.getElementById('kpi-buildings') as HTMLElement;
+  const kpiAreaEl = document.getElementById('kpi-area') as HTMLElement;
+  const kpiDwellingsEl = document.getElementById('kpi-dwellings') as HTMLElement;
+  const kpiDepthEl = document.getElementById('kpi-depth') as HTMLElement;
+  const tooltipEl = document.getElementById('building-tooltip') as HTMLDivElement;
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -80,6 +87,10 @@ async function bootstrap(): Promise<void> {
 
   let waterRiseMeters = 0;
   let activeTransition: CameraTransition | null = null;
+  const meshToBuildingMap = new Map<
+    THREE.Mesh,
+    { buildings: BuildingFeature[]; flooded: boolean[] }
+  >();
 
   const updateFloodSimulation = (): void => {
     const loaded = tileManager.getLoadedTiles();
@@ -93,6 +104,10 @@ async function bootstrap(): Promise<void> {
       manifest.globalOriginZ,
     );
 
+    const allBuildings: BuildingFeature[] = [];
+    const allFlooded: boolean[] = [];
+    meshToBuildingMap.clear();
+
     for (const tile of loaded) {
       if (!tile.buildingsMesh) continue;
       const flags = tile.buildings.map((b) => {
@@ -101,7 +116,19 @@ async function bootstrap(): Promise<void> {
         return b.baseElevation < waterNgf && isLambertPointFlooded(grid, cx, cy);
       });
       updateBuildingsFloodAttribute(tile.buildingsMesh, flags);
+      meshToBuildingMap.set(tile.buildingsMesh, {
+        buildings: tile.buildings,
+        flooded: flags,
+      });
+      allBuildings.push(...tile.buildings);
+      allFlooded.push(...flags);
     }
+
+    const kpi = computeFloodKPI(allBuildings, allFlooded, waterNgf);
+    kpiBuildingsEl.textContent = kpi.affectedBuildings.toLocaleString('fr-FR');
+    kpiAreaEl.textContent = `${kpi.floodedGroundAreaM2.toLocaleString('fr-FR')} m²`;
+    kpiDwellingsEl.textContent = `${kpi.estimatedDwellings.toLocaleString('fr-FR')} / ${kpi.affectedErp}`;
+    kpiDepthEl.textContent = `${kpi.maxWaterDepthM.toFixed(2)} m`;
   };
 
   const syncMiniMap = (): void => {
@@ -174,6 +201,67 @@ async function bootstrap(): Promise<void> {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  const raycaster = new THREE.Raycaster();
+  const pointer = new THREE.Vector2();
+  const categoryLabels: Record<BuildingFeature['category'], string> = {
+    residential: 'Logement',
+    erp: 'ERP (Équipement public)',
+    commercial: 'Commerce / Bureaux',
+    other: 'Autre',
+  };
+
+  canvas.addEventListener('pointermove', (e: PointerEvent) => {
+    pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+    pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+    raycaster.setFromCamera(pointer, camera);
+
+    const meshes = Array.from(meshToBuildingMap.keys());
+    const hits = raycaster.intersectObjects(meshes, false);
+    if (hits.length === 0 || !hits[0].face) {
+      tooltipEl.classList.add('hidden');
+      return;
+    }
+
+    const hitMesh = hits[0].object as THREE.Mesh;
+    const entry = meshToBuildingMap.get(hitMesh);
+    const idxAttr = hitMesh.geometry.getAttribute('aBuildingIndex') as
+      | THREE.BufferAttribute
+      | undefined;
+    if (!entry || !idxAttr) {
+      tooltipEl.classList.add('hidden');
+      return;
+    }
+
+    const bIdx = idxAttr.getX(hits[0].face.a);
+    const b = entry.buildings[bIdx];
+    if (!b) {
+      tooltipEl.classList.add('hidden');
+      return;
+    }
+
+    const isFlooded = entry.flooded[bIdx];
+    const waterNgf = manifest.riverBaseElevation + waterRiseMeters;
+    const depth = isFlooded ? Math.max(0, waterNgf - b.baseElevation) : 0;
+
+    tooltipEl.innerHTML = `
+      <strong>${b.name ?? `Bâtiment ${b.id}`}</strong><br/>
+      Type : ${categoryLabels[b.category]}<br/>
+      Altitude base : ${b.baseElevation.toFixed(1)} m NGF (${b.levels} niv.)<br/>
+      Statut : ${
+        isFlooded
+          ? `<span style="color:#f87171;font-weight:600">Inondé (+${depth.toFixed(2)} m)</span>`
+          : `<span style="color:#4ade80">Hors d’eau</span>`
+      }
+    `;
+    tooltipEl.style.left = `${e.clientX + 14}px`;
+    tooltipEl.style.top = `${e.clientY + 14}px`;
+    tooltipEl.classList.remove('hidden');
+  });
+
+  canvas.addEventListener('pointerleave', () => {
+    tooltipEl.classList.add('hidden');
   });
 
   window.addEventListener('beforeunload', () => {

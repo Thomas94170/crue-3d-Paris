@@ -100,3 +100,55 @@ body,
   font-size: 11px;
   color: #94a3b8;
 }
+
+.hud-kpi {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  display: grid;
+  grid-template-columns: repeat(2, 150px);
+  gap: 8px;
+  z-index: 20;
+  pointer-events: none;
+}
+
+.kpi-card {
+  padding: 10px 12px;
+  background: rgba(15, 23, 42, 0.84);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.kpi-label {
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.kpi-value {
+  font-size: 15px;
+  font-weight: 700;
+  color: #f8fafc;
+  font-variant-numeric: tabular-nums;
+}
+
+.building-tooltip {
+  position: fixed;
+  padding: 8px 11px;
+  background: rgba(15, 23, 42, 0.94);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #f8fafc;
+  pointer-events: none;
+  z-index: 30;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+}
+
+.building-tooltip.hidden {
+  display: none;
+}
