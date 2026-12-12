@@ -2,8 +2,10 @@ export type BuildingCategory = 'residential' | 'erp' | 'commercial' | 'other';
 
 export interface BuildingFeature {
   id: string;
-  /** Polygon ring in Lambert-93 meters: [x, y][] */
+  /** Outer polygon ring in Lambert-93 meters: [x, y][] */
   footprint: [number, number][];
+  /** Optional interior courtyard rings in Lambert-93 meters */
+  holes?: [number, number][][];
   /** Ground elevation (NGF meters) sampled from MNT */
   baseElevation: number;
   /** Extrusion height in meters */
@@ -14,6 +16,8 @@ export interface BuildingFeature {
   areaM2: number;
   category: BuildingCategory;
   name?: string;
+  /** Real dwelling count from BD TOPO when available */
+  dwellingsCount?: number;
 }
 
 export interface TileManifestEntry {

@@ -31,7 +31,10 @@ export function computeFloodKPI(
     if (b.category === 'erp') {
       affectedErp++;
     } else if (b.category === 'residential') {
-      estimatedDwellings += Math.max(1, Math.round((b.areaM2 * b.levels * 0.75) / 55));
+      estimatedDwellings +=
+        typeof b.dwellingsCount === 'number' && b.dwellingsCount > 0
+          ? b.dwellingsCount
+          : Math.max(1, Math.round((b.areaM2 * b.levels * 0.75) / 55));
     }
 
     const depth = Math.max(0, waterLevelNgf - b.baseElevation);

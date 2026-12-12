@@ -39,6 +39,24 @@ export function createBuildingsLayer(
     }
     shape.closePath();
 
+    if (b.holes && b.holes.length > 0) {
+      for (const hole of b.holes) {
+        if (hole.length < 3) continue;
+        const holePath = new THREE.Path();
+        for (let i = 0; i < hole.length; i++) {
+          const hx = hole[i][0] - tile.centerX;
+          const hy = hole[i][1] - tile.centerZ;
+          if (i === 0) {
+            holePath.moveTo(hx, hy);
+          } else {
+            holePath.lineTo(hx, hy);
+          }
+        }
+        holePath.closePath();
+        shape.holes.push(holePath);
+      }
+    }
+
     const extrudeGeo = new THREE.ExtrudeGeometry(shape, {
       depth: b.height,
       bevelEnabled: false,

@@ -43,4 +43,21 @@ describe('computeFloodKPI', () => {
     expect(kpi.affectedErp).toBe(1);
     expect(kpi.maxWaterDepthM).toBeCloseTo(2.0, 2);
   });
+
+  it('prefers real BD TOPO dwellingsCount when provided', () => {
+    const buildings: BuildingFeature[] = [
+      {
+        id: 'b_bdt',
+        footprint: [],
+        baseElevation: 27.0,
+        height: 18,
+        levels: 6,
+        areaM2: 400,
+        category: 'residential',
+        dwellingsCount: 22,
+      },
+    ];
+    const kpi = computeFloodKPI(buildings, [true], 28.0);
+    expect(kpi.estimatedDwellings).toBe(22);
+  });
 });
