@@ -25,6 +25,12 @@ export interface LoadedTile {
 }
 
 export type TileFetcher = (file: string) => Promise<TileData>;
+export type DynamicTileBuilder = (
+  ix: number,
+  iz: number,
+  centerX: number,
+  centerZ: number,
+) => Promise<TileData>;
 
 function disposeGroupResources(group: THREE.Group): void {
   group.traverse((obj) => {
@@ -49,10 +55,12 @@ export class TileManager {
 
   private readonly loaded = new Map<string, LoadedTile>();
   private readonly inFlight = new Set<string>();
+  private readonly failed = new Set<string>();
   private readonly tileByGrid = new Map<string, TileManifestEntry>();
   private readonly fetcher: TileFetcher;
   private onTilesChanged?: () => void;
   private onFloatingOriginShift?: (dx: number, dz: number) => void;
+  private dynamicTileBuilder?: DynamicTileBuilder;
 
   constructor(
     manifest: TileManifest,
@@ -64,12 +72,14 @@ export class TileManager {
     },
     onTilesChanged?: () => void,
     onFloatingOriginShift?: (dx: number, dz: number) => void,
+    dynamicTileBuilder?: DynamicTileBuilder,
   ) {
     this.manifest = manifest;
     this.rootGroup = rootGroup;
     this.fetcher = fetcher;
     this.onTilesChanged = onTilesChanged;
     this.onFloatingOriginShift = onFloatingOriginShift;
+    this.dynamicTileBuilder = dynamicTileBuilder;
 
     for (const entry of manifest.tiles) {
       this.tileByGrid.set(`${entry.ix}_${entry.iz}`, entry);
@@ -144,23 +154,60 @@ export class TileManager {
       }
     }
 
-    // 2. Load tiles inside LOAD_RADIUS in parallel
-    const toLoad: TileManifestEntry[] = [];
+    // 2. Load tiles inside LOAD_RADIUS in parallel (manifest or dynamic IGN 3D builder)
+    const toLoad: Array<{ entry: TileManifestEntry; isDynamic: boolean }> = [];
     for (let dz = -LOAD_RADIUS; dz <= LOAD_RADIUS; dz++) {
       for (let dx = -LOAD_RADIUS; dx <= LOAD_RADIUS; dx++) {
-        const entry = this.tileByGrid.get(`${centerIx + dx}_${centerIz + dz}`);
-        if (!entry) continue;
-        if (this.loaded.has(entry.id) || this.inFlight.has(entry.id)) continue;
-        toLoad.push(entry);
+        const ix = centerIx + dx;
+        const iz = centerIz + dz;
+        const gridKey = `${ix}_${iz}`;
+        const existing = this.tileByGrid.get(gridKey);
+        if (existing) {
+          if (!this.loaded.has(existing.id) && !this.inFlight.has(existing.id)) {
+            toLoad.push({ entry: existing, isDynamic: false });
+          }
+        } else if (this.dynamicTileBuilder) {
+          const id = `tile_${ix}_${iz}`;
+          if (
+            !this.loaded.has(id) &&
+            !this.inFlight.has(id) &&
+            !this.failed.has(id)
+          ) {
+            const centerX = Number((this.manifest.globalOriginX + ix * this.manifest.tileSize).toFixed(2));
+            const centerZ = Number((this.manifest.globalOriginZ - iz * this.manifest.tileSize).toFixed(2));
+            toLoad.push({
+              entry: {
+                id,
+                ix,
+                iz,
+                centerX,
+                centerZ,
+                file: '',
+                pointCount: 1024,
+                buildingCount: 0,
+              },
+              isDynamic: true,
+            });
+          }
+        }
       }
     }
 
     if (toLoad.length > 0) {
       await Promise.allSettled(
-        toLoad.map(async (entry) => {
+        toLoad.map(async ({ entry, isDynamic }) => {
           this.inFlight.add(entry.id);
           try {
-            const data = await this.fetcher(entry.file);
+            const data = isDynamic
+              ? await this.dynamicTileBuilder!(
+                  entry.ix,
+                  entry.iz,
+                  entry.centerX,
+                  entry.centerZ,
+                )
+              : await this.fetcher(entry.file);
+            entry.buildingCount = data.buildings.length;
+            entry.pointCount = data.elevations.length;
             // Re-check if still within UNLOAD_RADIUS after async fetch
             const tileGroup = new THREE.Group();
             tileGroup.name = entry.id;
@@ -194,6 +241,8 @@ export class TileManager {
               buildings,
             });
             changed = true;
+          } catch {
+            if (isDynamic) this.failed.add(entry.id);
           } finally {
             this.inFlight.delete(entry.id);
           }

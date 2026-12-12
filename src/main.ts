@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { TileManifest } from './types/tiles';
 import { TileManager } from './scene/TileManager';
-import { CopcTileManager } from './lidar/CopcTileManager';
+import { fetchIgn3DTile } from './geo/ign3dTileLoader';
 import { lambert93ToLocal, localToLambert93 } from './geo/projection';
 import { MiniMap2D } from './ui/MiniMap2D';
 import { createWaterPlane } from './scene/WaterPlane';
@@ -83,9 +83,6 @@ async function bootstrap(): Promise<void> {
   const tilesGroup = new THREE.Group();
   scene.add(tilesGroup);
 
-  const copcGroup = new THREE.Group();
-  scene.add(copcGroup);
-
   const waterPlane = createWaterPlane();
   scene.add(waterPlane.mesh);
 
@@ -147,19 +144,14 @@ async function bootstrap(): Promise<void> {
       tileManager.floatingOriginX,
       tileManager.floatingOriginZ,
     );
-    const footprints = [
-      ...tileManager.getActiveFootprints(),
-      ...copcTileManager.getActiveFootprints(),
-    ];
-    miniMap.setState(abs.x, abs.y, footprints);
+    miniMap.setState(abs.x, abs.y, tileManager.getActiveFootprints());
     miniMap.renderIfDirty();
   };
 
   const updateHudStatus = (): void => {
     const stats = tileManager.getStats();
-    const copcCount = copcTileManager.getLoadedTiles().length;
     const ha = (stats.coveredAreaM2 / 10000).toFixed(1);
-    statusEl.textContent = `${stats.loadedTiles} tuiles • ${copcCount} COPC • ${stats.totalBuildings} bât. • ${ha} ha`;
+    statusEl.textContent = `${stats.loadedTiles} tuiles • ${stats.totalBuildings} bât. • ${ha} ha`;
     updateFloodSimulation();
     syncMiniMap();
   };
@@ -190,45 +182,20 @@ async function bootstrap(): Promise<void> {
     updateHudStatus,
     (dx, dz) => {
       shiftTransition(dx, dz);
-      // Keep CopcTileManager floatingOffset synchronized with TileManager
-      copcTileManager.floatingOffset.x = tileManager.floatingOriginX;
-      copcTileManager.floatingOffset.z = tileManager.floatingOriginZ;
-      for (const t of copcTileManager.getLoadedTiles()) {
-        t.points.position.x -= dx;
-        t.points.position.z -= dz;
-      }
     },
+    (ix, iz, centerX, centerZ) =>
+      fetchIgn3DTile(
+        ix,
+        iz,
+        centerX,
+        centerZ,
+        manifest.tileSize,
+        manifest.riverBaseElevation,
+      ),
   );
-
-  const copcTileManager = new CopcTileManager({
-    originLambertX: manifest.globalOriginX,
-    originLambertY: manifest.globalOriginZ,
-    rootGroup: copcGroup,
-    onTilesChanged: updateHudStatus,
-  });
-  copcTileManager.referenceMinZ = manifest.globalOriginY;
 
   const updateAllTileManagers = async (): Promise<void> => {
     await tileManager.update(camera, controls.target);
-
-    // Check if camera target is near/outside the static manifest grid -> stream IGN COPC LiDAR HD
-    const abs = localToLambert93(
-      controls.target.x,
-      controls.target.z,
-      manifest.globalOriginX,
-      manifest.globalOriginZ,
-      tileManager.floatingOriginX,
-      tileManager.floatingOriginZ,
-    );
-    const ix = Math.round((abs.x - manifest.globalOriginX) / manifest.tileSize);
-    const iz = Math.round((manifest.globalOriginZ - abs.y) / manifest.tileSize);
-    const halfGrid = Math.floor(manifest.gridCols / 2);
-
-    if (Math.abs(ix) >= halfGrid || Math.abs(iz) >= halfGrid) {
-      copcTileManager.floatingOffset.x = tileManager.floatingOriginX;
-      copcTileManager.floatingOffset.z = tileManager.floatingOriginZ;
-      copcTileManager.update(camera, controls.target);
-    }
   };
 
   const miniMap = new MiniMap2D({
@@ -345,7 +312,6 @@ async function bootstrap(): Promise<void> {
     miniMap.dispose();
     waterPlane.dispose();
     tileManager.dispose();
-    copcTileManager.dispose();
   });
 
   const clock = new THREE.Clock();
