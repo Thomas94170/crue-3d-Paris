@@ -1,0 +1,25 @@
+{
+  "name": "crue-3d-paris",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "generate-tiles": "node scripts/generate-paris-tiles.mjs"
+  },
+  "dependencies": {
+    "proj4": "^2.15.0",
+    "three": "^0.174.0"
+  },
+  "devDependencies": {
+    "@types/proj4": "^2.5.7",
+    "@types/three": "^0.174.0",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.0",
+    "vitest": "^3.0.8"
+  }
+}
