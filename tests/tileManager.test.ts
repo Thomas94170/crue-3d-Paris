@@ -135,4 +135,40 @@ describe('TileManager', () => {
     expect(after.x).toBeCloseTo(expectedBefore.x, 6);
     expect(after.y).toBeCloseTo(expectedBefore.y, 6);
   });
+
+  it('recovers exact Lambert-93 coordinates when raycasting a terrain mesh after Floating Origin shift', async () => {
+    const manifest = makeManifest();
+    const root = new THREE.Group();
+    const manager = new TileManager(manifest, root, async (file) => {
+      const match = file.match(/tile_(-?\d+)_(-?\d+)\.json/)!;
+      return makeTileData(Number(match[1]), Number(match[2]));
+    });
+
+    const camera = new THREE.PerspectiveCamera();
+    camera.position.set(500, 200, 250);
+    const target = new THREE.Vector3(500, 0, 0);
+    await manager.update(camera, target);
+
+    // Tile (2, 0) is centered at Lambert-93 (652500, 6861000)
+    const tile20 = manager.getLoadedTiles().find((t) => t.entry.id === 'tile_2_0')!;
+    root.updateMatrixWorld(true);
+
+    const raycaster = new THREE.Raycaster(
+      new THREE.Vector3(0, 50, 0),
+      new THREE.Vector3(0, -1, 0),
+    );
+    const hits = raycaster.intersectObject(tile20.terrainMesh, false);
+    expect(hits.length).toBeGreaterThan(0);
+
+    const hitLambert = localToLambert93(
+      hits[0].point.x,
+      hits[0].point.z,
+      manifest.globalOriginX,
+      manifest.globalOriginZ,
+      manager.floatingOriginX,
+      manager.floatingOriginZ,
+    );
+    expect(hitLambert.x).toBeCloseTo(652500, 3);
+    expect(hitLambert.y).toBeCloseTo(6861000, 3);
+  });
 });
