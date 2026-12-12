@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { TileManifest } from './types/tiles';
 import { TileManager } from './scene/TileManager';
+import { CopcTileManager } from './lidar/CopcTileManager';
 import { lambert93ToLocal, localToLambert93 } from './geo/projection';
 import { MiniMap2D } from './ui/MiniMap2D';
 import { createWaterPlane } from './scene/WaterPlane';
@@ -82,6 +83,9 @@ async function bootstrap(): Promise<void> {
   const tilesGroup = new THREE.Group();
   scene.add(tilesGroup);
 
+  const copcGroup = new THREE.Group();
+  scene.add(copcGroup);
+
   const waterPlane = createWaterPlane();
   scene.add(waterPlane.mesh);
 
@@ -143,14 +147,19 @@ async function bootstrap(): Promise<void> {
       tileManager.floatingOriginX,
       tileManager.floatingOriginZ,
     );
-    miniMap.setState(abs.x, abs.y, tileManager.getActiveFootprints());
+    const footprints = [
+      ...tileManager.getActiveFootprints(),
+      ...copcTileManager.getActiveFootprints(),
+    ];
+    miniMap.setState(abs.x, abs.y, footprints);
     miniMap.renderIfDirty();
   };
 
   const updateHudStatus = (): void => {
     const stats = tileManager.getStats();
+    const copcCount = copcTileManager.getLoadedTiles().length;
     const ha = (stats.coveredAreaM2 / 10000).toFixed(1);
-    statusEl.textContent = `${stats.loadedTiles} tuiles • ${stats.totalBuildings} bât. • ${ha} ha`;
+    statusEl.textContent = `${stats.loadedTiles} tuiles • ${copcCount} COPC • ${stats.totalBuildings} bât. • ${ha} ha`;
     updateFloodSimulation();
     syncMiniMap();
   };
@@ -161,44 +170,75 @@ async function bootstrap(): Promise<void> {
     updateFloodSimulation();
   });
 
+  const shiftTransition = (dx: number, dz: number): void => {
+    if (activeTransition) {
+      activeTransition.startTarget.x -= dx;
+      activeTransition.startTarget.z -= dz;
+      activeTransition.endTarget.x -= dx;
+      activeTransition.endTarget.z -= dz;
+      activeTransition.startCam.x -= dx;
+      activeTransition.startCam.z -= dz;
+      activeTransition.endCam.x -= dx;
+      activeTransition.endCam.z -= dz;
+    }
+  };
+
   const tileManager = new TileManager(
     manifest,
     tilesGroup,
     undefined,
     updateHudStatus,
     (dx, dz) => {
-      if (activeTransition) {
-        activeTransition.startTarget.x -= dx;
-        activeTransition.startTarget.z -= dz;
-        activeTransition.endTarget.x -= dx;
-        activeTransition.endTarget.z -= dz;
-        activeTransition.startCam.x -= dx;
-        activeTransition.startCam.z -= dz;
-        activeTransition.endCam.x -= dx;
-        activeTransition.endCam.z -= dz;
+      shiftTransition(dx, dz);
+      // Keep CopcTileManager floatingOffset synchronized with TileManager
+      copcTileManager.floatingOffset.x = tileManager.floatingOriginX;
+      copcTileManager.floatingOffset.z = tileManager.floatingOriginZ;
+      for (const t of copcTileManager.getLoadedTiles()) {
+        t.points.position.x -= dx;
+        t.points.position.z -= dz;
       }
     },
   );
+
+  const copcTileManager = new CopcTileManager({
+    originLambertX: manifest.globalOriginX,
+    originLambertY: manifest.globalOriginZ,
+    rootGroup: copcGroup,
+    onTilesChanged: updateHudStatus,
+  });
+  copcTileManager.referenceMinZ = manifest.globalOriginY;
+
+  const updateAllTileManagers = async (): Promise<void> => {
+    await tileManager.update(camera, controls.target);
+
+    // Check if camera target is near/outside the static manifest grid -> stream IGN COPC LiDAR HD
+    const abs = localToLambert93(
+      controls.target.x,
+      controls.target.z,
+      manifest.globalOriginX,
+      manifest.globalOriginZ,
+      tileManager.floatingOriginX,
+      tileManager.floatingOriginZ,
+    );
+    const ix = Math.round((abs.x - manifest.globalOriginX) / manifest.tileSize);
+    const iz = Math.round((manifest.globalOriginZ - abs.y) / manifest.tileSize);
+    const halfGrid = Math.floor(manifest.gridCols / 2);
+
+    if (Math.abs(ix) >= halfGrid || Math.abs(iz) >= halfGrid) {
+      copcTileManager.floatingOffset.x = tileManager.floatingOriginX;
+      copcTileManager.floatingOffset.z = tileManager.floatingOriginZ;
+      copcTileManager.update(camera, controls.target);
+    }
+  };
 
   const miniMap = new MiniMap2D({
     container: appEl,
     onClick: (lambertX, lambertY) => {
       if (!Number.isFinite(lambertX) || !Number.isFinite(lambertY)) return;
 
-      // Clamp jump distance within 2 km of manifest origin to avoid runaway coordinates
-      const maxJumpM = 2000;
-      const clampedX = Math.max(
-        manifest.globalOriginX - maxJumpM,
-        Math.min(manifest.globalOriginX + maxJumpM, lambertX),
-      );
-      const clampedY = Math.max(
-        manifest.globalOriginZ - maxJumpM,
-        Math.min(manifest.globalOriginZ + maxJumpM, lambertY),
-      );
-
       const destLocal = lambert93ToLocal(
-        clampedX,
-        clampedY,
+        lambertX,
+        lambertY,
         manifest.globalOriginX,
         manifest.globalOriginZ,
         tileManager.floatingOriginX,
@@ -221,7 +261,7 @@ async function bootstrap(): Promise<void> {
     activeTransition = null;
   });
 
-  await tileManager.update(camera, controls.target);
+  await updateAllTileManagers();
   updateHudStatus();
 
   let lastUpdateMs = 0;
@@ -230,7 +270,7 @@ async function bootstrap(): Promise<void> {
     const now = performance.now();
     if (now - lastUpdateMs > 120) {
       lastUpdateMs = now;
-      void tileManager.update(camera, controls.target);
+      void updateAllTileManagers();
     }
   });
 
@@ -305,6 +345,7 @@ async function bootstrap(): Promise<void> {
     miniMap.dispose();
     waterPlane.dispose();
     tileManager.dispose();
+    copcTileManager.dispose();
   });
 
   const clock = new THREE.Clock();
@@ -332,11 +373,11 @@ async function bootstrap(): Promise<void> {
       const now = performance.now();
       if (now - lastUpdateMs > 120) {
         lastUpdateMs = now;
-        void tileManager.update(camera, controls.target);
+        void updateAllTileManagers();
       }
       if (t >= 1) {
         activeTransition = null;
-        void tileManager.update(camera, controls.target);
+        void updateAllTileManagers();
       }
     }
 
