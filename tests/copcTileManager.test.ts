@@ -6,7 +6,7 @@ import {
   CopcTileManager,
 } from '../src/lidar/CopcTileManager';
 import { localToLambert93 } from '../src/geo/projection';
-import type { IgnWfsClient, LambertBBox } from '../src/lidar/ignWfsClient';
+import { IgnWfsClient, type LambertBBox } from '../src/lidar/ignWfsClient';
 
 function flushAsync(): Promise<void> {
   return new Promise((r) => setTimeout(r, 20));
@@ -169,5 +169,44 @@ describe('CopcTileManager (infinite 200m grid + WFS + Floating Origin)', () => {
     expect(manager.getLoadedTiles().length).toBe(0);
 
     manager.dispose();
+  });
+
+  it('extracts url_npl from IGN WFS IGNF_LIDAR-HD_METADONNEE:metadata response', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          features: [
+            {
+              properties: {
+                url_npl:
+                  'https://data.geopf.fr/telechargement/download/LiDARHD-NUALID/dalle_A.copc.laz',
+              },
+            },
+            {
+              properties: {
+                url_npl:
+                  'https://data.geopf.fr/telechargement/download/LiDARHD-NUALID/dalle_B.copc.laz',
+              },
+            },
+          ],
+        }),
+        { status: 200 },
+      ),
+    );
+
+    const client = new IgnWfsClient();
+    const urls = await client.getCopcUrlsForBBox({
+      minX: 652900,
+      minY: 6861500,
+      maxX: 653100,
+      maxY: 6861700,
+    });
+
+    expect(urls).toEqual([
+      'https://data.geopf.fr/telechargement/download/LiDARHD-NUALID/dalle_A.copc.laz',
+      'https://data.geopf.fr/telechargement/download/LiDARHD-NUALID/dalle_B.copc.laz',
+    ]);
+    fetchSpy.mockRestore();
   });
 });

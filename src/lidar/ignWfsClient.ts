@@ -36,6 +36,8 @@ export class IgnWfsClient {
         typeNames: IGN_LIDAR_TYPENAME,
         outputFormat: 'application/json',
         srsName: 'EPSG:2154',
+        propertyName: 'url_npl',
+        count: '4',
         bbox: `${bbox.minX},${bbox.minY},${bbox.maxX},${bbox.maxY},EPSG:2154`,
       });
 
@@ -52,7 +54,11 @@ export class IgnWfsClient {
       for (const feature of geojson.features ?? []) {
         const props = feature.properties ?? {};
         const rawUrl =
-          props.url ?? props.url_telech ?? props.lien_telechargement ?? props.copc_url;
+          props.url_npl ??
+          props.url ??
+          props.url_telech ??
+          props.lien_telechargement ??
+          props.copc_url;
         if (typeof rawUrl === 'string' && rawUrl.length > 0) {
           urls.add(rawUrl);
         }
