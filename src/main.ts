@@ -5,6 +5,13 @@ import type { TileManifest } from './types/tiles';
 import { TileManager } from './scene/TileManager';
 import { lambert93ToLocal, localToLambert93 } from './geo/projection';
 import { MiniMap2D } from './ui/MiniMap2D';
+import { createWaterPlane } from './scene/WaterPlane';
+import { updateBuildingsFloodAttribute } from './scene/BuildingsLayer';
+import {
+  buildingCentroid,
+  computeConnectedFloodGrid,
+  isLambertPointFlooded,
+} from './simulation/floodPropagation';
 
 interface CameraTransition {
   startTarget: THREE.Vector3;
@@ -19,6 +26,8 @@ async function bootstrap(): Promise<void> {
   const appEl = document.getElementById('app') as HTMLDivElement;
   const canvas = document.getElementById('scene-canvas') as HTMLCanvasElement;
   const statusEl = document.getElementById('hud-status') as HTMLSpanElement;
+  const waterSlider = document.getElementById('water-slider') as HTMLInputElement;
+  const waterLevelLabel = document.getElementById('water-level-label') as HTMLElement;
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -63,10 +72,37 @@ async function bootstrap(): Promise<void> {
   const tilesGroup = new THREE.Group();
   scene.add(tilesGroup);
 
+  const waterPlane = createWaterPlane();
+  scene.add(waterPlane.mesh);
+
   const manifestRes = await fetch('/tiles/manifest.json');
   const manifest: TileManifest = await manifestRes.json();
 
+  let waterRiseMeters = 0;
   let activeTransition: CameraTransition | null = null;
+
+  const updateFloodSimulation = (): void => {
+    const loaded = tileManager.getLoadedTiles();
+    const waterNgf = manifest.riverBaseElevation + waterRiseMeters;
+    waterPlane.setRise(waterRiseMeters);
+
+    const grid = computeConnectedFloodGrid(
+      loaded.map((t) => t.data),
+      waterNgf,
+      manifest.globalOriginX,
+      manifest.globalOriginZ,
+    );
+
+    for (const tile of loaded) {
+      if (!tile.buildingsMesh) continue;
+      const flags = tile.buildings.map((b) => {
+        if (!grid || waterRiseMeters <= 0) return false;
+        const [cx, cy] = buildingCentroid(b);
+        return b.baseElevation < waterNgf && isLambertPointFlooded(grid, cx, cy);
+      });
+      updateBuildingsFloodAttribute(tile.buildingsMesh, flags);
+    }
+  };
 
   const syncMiniMap = (): void => {
     const abs = localToLambert93(
@@ -85,8 +121,15 @@ async function bootstrap(): Promise<void> {
     const stats = tileManager.getStats();
     const ha = (stats.coveredAreaM2 / 10000).toFixed(1);
     statusEl.textContent = `${stats.loadedTiles} tuiles • ${stats.totalBuildings} bât. • ${ha} ha`;
+    updateFloodSimulation();
     syncMiniMap();
   };
+
+  waterSlider.addEventListener('input', () => {
+    waterRiseMeters = parseFloat(waterSlider.value);
+    waterLevelLabel.textContent = `+${waterRiseMeters.toFixed(1)} m`;
+    updateFloodSimulation();
+  });
 
   const tileManager = new TileManager(manifest, tilesGroup, undefined, updateHudStatus);
 
@@ -135,11 +178,15 @@ async function bootstrap(): Promise<void> {
 
   window.addEventListener('beforeunload', () => {
     miniMap.dispose();
+    waterPlane.dispose();
     tileManager.dispose();
   });
 
+  const clock = new THREE.Clock();
+
   function animate(): void {
     requestAnimationFrame(animate);
+    waterPlane.update(clock.getElapsedTime(), controls.target.x, controls.target.z);
 
     if (activeTransition) {
       const t = Math.min(

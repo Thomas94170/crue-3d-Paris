@@ -95,10 +95,56 @@ export function createBuildingsLayer(
     metalness: 0.08,
   });
 
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nattribute float aFlooded;\nvarying float vFlooded;',
+      )
+      .replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\nvFlooded = aFlooded;',
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nvarying float vFlooded;',
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        if (vFlooded > 0.5) {
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.88, 0.14, 0.18), 0.78);
+        }`,
+      );
+  };
+
   const mesh = new THREE.Mesh(merged, material);
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   mesh.name = `buildings_${tile.id}`;
 
   return { mesh, buildings: validBuildings };
+}
+
+/**
+ * Update the `aFlooded` BufferAttribute on a merged buildings mesh without rebuilding geometry.
+ */
+export function updateBuildingsFloodAttribute(
+  mesh: THREE.Mesh,
+  floodedByBuilding: boolean[],
+): void {
+  const geo = mesh.geometry;
+  const idxAttr = geo.getAttribute('aBuildingIndex') as THREE.BufferAttribute | undefined;
+  const floodedAttr = geo.getAttribute('aFlooded') as THREE.BufferAttribute | undefined;
+  if (!idxAttr || !floodedAttr) return;
+
+  const arr = floodedAttr.array as Float32Array;
+  const idxArr = idxAttr.array as Float32Array;
+  for (let i = 0; i < arr.length; i++) {
+    const bIdx = idxArr[i];
+    arr[i] = floodedByBuilding[bIdx] ? 1 : 0;
+  }
+  floodedAttr.needsUpdate = true;
 }
