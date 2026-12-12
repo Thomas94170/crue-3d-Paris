@@ -13,6 +13,27 @@
         <span id="hud-status" class="badge">Chargement…</span>
       </header>
 
+      <section class="hud-kpi" aria-label="Indicateurs d'impact">
+        <div class="kpi-card">
+          <span class="kpi-label">Bâtiments touchés</span>
+          <strong id="kpi-buildings" class="kpi-value">0</strong>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Surface au sol</span>
+          <strong id="kpi-area" class="kpi-value">0 m²</strong>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Logements / ERP</span>
+          <strong id="kpi-dwellings" class="kpi-value">0 / 0</strong>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Hauteur d’eau max</span>
+          <strong id="kpi-depth" class="kpi-value">0.00 m</strong>
+        </div>
+      </section>
+
+      <div id="building-tooltip" class="building-tooltip hidden"></div>
+
       <aside class="hud-controls">
         <div class="slider-header">
           <label for="water-slider">Niveau de crue (Seine)</label>
